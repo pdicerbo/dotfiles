@@ -43,19 +43,27 @@ end
 -- }}}
 
 -- {{{ Autostart windowless processes
+-- Each entry is either a command string (process name = its first word) or
+-- { name = <process name as shown by pgrep -x>, cmd = <command> } when the
+-- process name differs from the command (e.g. full path, 15-char truncation).
 local function run_once(cmd_arr)
-    for _, cmd in ipairs(cmd_arr) do
-        findme = cmd
-        firstspace = cmd:find(" ")
-        if firstspace then
-            findme = cmd:sub(0, firstspace-1)
+    for _, entry in ipairs(cmd_arr) do
+        local cmd, findme
+        if type(entry) == "table" then
+            cmd, findme = entry.cmd, entry.name
+        else
+            cmd = entry
+            findme = cmd:match("^(%S+)")
         end
         awful.spawn.with_shell(string.format("pgrep -u $USER -x %s > /dev/null || (%s)", findme, cmd))
     end
 end
 
-run_once({"picom -b --config=$HOME/.config/picom.conf --no-use-damage"})
-awful.util.spawn("conky --config=" .. os.getenv("HOME") .. "/.config/conky_cfg/aw_conky")
+run_once({
+    "picom -b --config=$HOME/.config/picom.conf --no-use-damage",
+    "conky --config=$HOME/.config/conky_cfg/aw_conky",
+    { name = "polkit-gnome-au", cmd = "/usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1" },
+})
 
 -- }}}
 
@@ -102,6 +110,13 @@ awful.layout.layouts = {
     awful.layout.suit.floating,
     awful.layout.suit.floating,
     awful.layout.suit.floating,
+    awful.layout.suit.floating,
+    awful.layout.suit.floating,
+    -- lain.layout.cascade,
+    -- lain.layout.cascade.tile,
+    --
+    -- old layouts
+    --
     -- awful.layout.suit.tile.left,
     -- awful.layout.suit.tile.bottom,
     -- awful.layout.suit.tile.top,
@@ -116,14 +131,12 @@ awful.layout.layouts = {
     --awful.layout.suit.corner.ne,
     --awful.layout.suit.corner.sw,
     --awful.layout.suit.corner.se,
-    lain.layout.cascade,
-    lain.layout.cascade.tile,
     --lain.layout.centerwork,
     --lain.layout.centerwork.horizontal,
     --lain.layout.termfair,
     --lain.layout.termfair.center,
 }
-awful.util.taglist_buttons = awful.util.table.join(
+awful.util.taglist_buttons = gears.table.join(
                     awful.button({ }, 1, function(t) t:view_only() end),
                     awful.button({ modkey }, 1, function(t)
                                               if client.focus then
@@ -139,15 +152,19 @@ awful.util.taglist_buttons = awful.util.table.join(
                     awful.button({ }, 4, function(t) awful.tag.viewnext(t.screen) end),
                     awful.button({ }, 5, function(t) awful.tag.viewprev(t.screen) end)
                 )
-awful.util.tasklist_buttons = awful.util.table.join(
+awful.util.tasklist_buttons = gears.table.join(
                      awful.button({ }, 1, function (c)
                                               if c == client.focus then
                                                   c.minimized = true
                                               else
-                                                  -- Without this, the following
-                                                  -- :isvisible() makes no sense
+                                                  -- Without this, the visibility
+                                                  -- check below makes no sense
                                                   c.minimized = false
-                                                  if not c:isvisible() and c.first_tag then
+                                                  local on_selected_tag = false
+                                                  for _, t in ipairs(c:tags()) do
+                                                      if t.selected then on_selected_tag = true break end
+                                                  end
+                                                  if not on_selected_tag and c.first_tag then
                                                       c.first_tag:view_only()
                                                   end
                                                   -- This will also un-minimize
@@ -261,7 +278,7 @@ awful.screen.connect_for_each_screen(function(s) beautiful.at_screen_connect(s) 
 -- }}}
 
 -- {{{ Mouse bindings
-root.buttons(awful.util.table.join(
+root.buttons(gears.table.join(
     awful.button({ }, 3, function () awful.util.mymainmenu:toggle() end),
     awful.button({ }, 4, awful.tag.viewnext),
     awful.button({ }, 5, awful.tag.viewprev)
@@ -273,11 +290,17 @@ local function start_terminal_with_tmux()
     local screen = awful.screen.focused()
     local target_tag = screen.tags[4]  -- Change the index to the desired tag number
     if target_tag then
-        awful.spawn("urxvt -geometry 350x100 -e tmux new-session \\; source-file /home/pierluigi/.config/tmux/monitor_session", {
-            floating  = true,
-            tag       = target_tag,
-            placement = awful.placement.centered,
-        })
+        -- Spawn only if not already running (e.g. after an awesome restart).
+        -- pgrep is run directly (no shell), so it can't match itself.
+        awful.spawn.easy_async({ "pgrep", "-u", os.getenv("USER"), "-f", "urxvt.*monitor_session" },
+            function(_, _, _, exit_code)
+                if exit_code == 0 then return end
+                awful.spawn("urxvt -geometry 350x100 -e tmux new-session \\; source-file /home/pierluigi/.config/tmux/monitor_session", {
+                    floating  = true,
+                    tag       = target_tag,
+                    placement = awful.placement.centered,
+                })
+            end)
     end
 end
 
@@ -294,27 +317,18 @@ local function spawn_side_terminals()
     awful.spawn('kitty --class WorkTerm')
     awful.spawn('kitty --class MainCava -e cava-launch')
     awful.spawn('kitty --class BrowserCava -e cava-launch', { floating = true, tag = awful.screen.focused().tags[3] })
+    -- Telegram on tag 3 of the focused screen
+    awful.spawn('Telegram', { tag = awful.screen.focused().tags[3] })
 end
 
--- Place them when they appear
-client.connect_signal("manage", function(c)
-    if c.class == "Unimatrix" then
-        c.floating = true
-        c:geometry({ x = 3159, y = 1430, width = 665, height = 651})
-    elseif c.class == "Htop" then
-        c.floating = true
-        c:geometry({ x = 14, y = 1430, width = 665, height = 651 })
-    elseif c.class == "WorkTerm" then
-        c.floating = true
-        c:geometry({ x = 700, y = 740, width = 2440, height = 1340 })
-    elseif c.class == "MainCava" then
-        c.floating = true
-        c:geometry({ x = 56, y = 43, width = 806, height = 289 })
-    elseif c.class == "BrowserCava" then
-        c.floating = true
-        c:geometry({ x = 22, y = 43, width = 806, height = 289 })
-    end
-end)
+-- Fixed geometry of the side terminals (applied in the "manage" handler below)
+local side_terminal_geometry = {
+    Unimatrix   = { x = 3159, y = 1430, width = 665,  height = 651  },
+    Htop        = { x = 14,   y = 1430, width = 665,  height = 651  },
+    WorkTerm    = { x = 700,  y = 740,  width = 2440, height = 1340 },
+    MainCava    = { x = 56,   y = 43,   width = 806,  height = 289  },
+    BrowserCava = { x = 22,   y = 43,   width = 806,  height = 289  },
+}
 
 --//////////////////////////////////////////////////////////////////////
 --                      WALLPAPER SECTION
@@ -340,25 +354,41 @@ function wall_picker_set(folder, path)
     end
 end
 
-local function cycle_wallpaper(folder, wall_table, direction)
-    direction = direction or 1
-    local idx = current_wall_indices[folder]
-    local count = #wall_table
-    idx = (idx + direction) % (count + 1)
-    current_wall_indices[folder] = idx
-    last_wall_folder = folder
+local default_wall = os.getenv("HOME") .. "/.config/awesome/themes/zenburn/wall.jpg"
+
+-- looked up at call time: wall_trial_accept reassigns these tables
+local function walls_of(folder)
+    return folder == aonix_wall_dir and aonix_walls or wallpapers
+end
+
+local function set_wall_everywhere(path)
     for s in screen do
-        if idx == 0 then
-            gears.wallpaper.fit(os.getenv("HOME") .. "/.config/awesome/themes/zenburn/wall.jpg", s)
-        else
-            gears.wallpaper.fit(folder .. "/" .. wall_table[idx], s)
-        end
+        gears.wallpaper.fit(path, s)
     end
+end
+
+-- idx == 0 (or out of range) means the default wallpaper
+local function wall_path_of(folder, idx)
+    local name = idx and idx > 0 and walls_of(folder)[idx]
+    return name and (folder .. "/" .. name) or default_wall
+end
+
+local function notify_wall(title, folder, idx)
+    local name = idx and idx > 0 and walls_of(folder)[idx]
     naughty.notify({
-        title = "Wallpaper Set",
-        text = idx == 0 and "Default wallpaper" or ("Wallpaper #" .. tostring(idx) .. ": " .. wall_table[idx]),
+        title = title,
+        text = name and ("Wallpaper #" .. tostring(idx) .. ": " .. name) or "Default wallpaper",
         timeout = 2
     })
+end
+
+local function cycle_wallpaper(folder, wall_table, direction)
+    direction = direction or 1
+    local idx = (current_wall_indices[folder] + direction) % (#wall_table + 1)
+    current_wall_indices[folder] = idx
+    last_wall_folder = folder
+    set_wall_everywhere(wall_path_of(folder, idx))
+    notify_wall("Wallpaper Set", folder, idx)
 end
 
 local function prompt_wallpaper(folder, wall_table)
@@ -370,18 +400,8 @@ local function prompt_wallpaper(folder, wall_table)
             if idx and idx >= 0 and idx <= #wall_table then
                 current_wall_indices[folder] = idx
                 last_wall_folder = folder
-                for s in screen do
-                    if idx == 0 then
-                        gears.wallpaper.fit(os.getenv("HOME") .. "/.config/awesome/themes/zenburn/wall.jpg", s)
-                    else
-                        gears.wallpaper.fit(folder .. "/" .. wall_table[idx], s)
-                    end
-                end
-                naughty.notify({
-                    title = "Wallpaper Set",
-                    text = idx == 0 and "Default wallpaper" or ("Wallpaper #" .. tostring(idx) .. ": " .. wall_table[idx]),
-                    timeout = 2
-                })
+                set_wall_everywhere(wall_path_of(folder, idx))
+                notify_wall("Wallpaper Set", folder, idx)
             else
                 naughty.notify({
                     preset = naughty.config.presets.critical,
@@ -393,45 +413,14 @@ local function prompt_wallpaper(folder, wall_table)
     }
 end
 
-local function restore_last_wallpaper()
-    local idx = current_wall_indices[wallpapers_dir]
-    local wall_path
-    if idx and idx > 0 and wallpapers[idx] then
-        wall_path = wallpapers_dir .. "/" .. wallpapers[idx]
-    else
-        wall_path = os.getenv("HOME") .. "/.config/awesome/themes/zenburn/wall.jpg"
-    end
-    for s in screen do
-        gears.wallpaper.fit(wall_path, s)
-    end
-    naughty.notify({
-        title = "Wallpaper Restored",
-        text = (idx and idx > 0 and wallpapers[idx])
-            and ("Wallpaper #" .. tostring(idx) .. ": " .. wallpapers[idx])
-            or "Default wallpaper",
-        timeout = 2
-    })
+local function restore_wallpaper(folder)
+    local idx = current_wall_indices[folder]
+    set_wall_everywhere(wall_path_of(folder, idx))
+    notify_wall("Wallpaper Restored", folder, idx)
 end
 
-local function restore_last_aonix_wallpaper()
-    local idx = current_wall_indices[aonix_wall_dir]
-    local wall_path
-    if idx and idx > 0 and aonix_walls[idx] then
-        wall_path = aonix_wall_dir .. "/" .. aonix_walls[idx]
-    else
-        wall_path = os.getenv("HOME") .. "/.config/awesome/themes/zenburn/wall.jpg"
-    end
-    for s in screen do
-        gears.wallpaper.fit(wall_path, s)
-    end
-    naughty.notify({
-        title = "Wallpaper Restored",
-        text = (idx and idx > 0 and aonix_walls[idx])
-            and ("Wallpaper #" .. tostring(idx) .. ": " .. aonix_walls[idx])
-            or "Default wallpaper",
-        timeout = 2
-    })
-end
+local function restore_last_wallpaper() restore_wallpaper(wallpapers_dir) end
+local function restore_last_aonix_wallpaper() restore_wallpaper(aonix_wall_dir) end
 
 -- Wallpaper trial: driven by ~/.scripts/wall-trial through awesome-client
 local wall_trial = os.getenv("HOME") .. "/.scripts/wall-trial"
@@ -486,12 +475,12 @@ local function toggle_keyboard_layout()
 end
 
 -- {{{ Key bindings
-globalkeys = awful.util.table.join(
+globalkeys = gears.table.join(
     -- Take a screenshot
     -- https://github.com/lcpz/dots/blob/master/bin/screenshot
-    awful.key({                   }, "Print", function () awful.util.spawn("take_screenshot") end,
+    awful.key({                   }, "Print", function () awful.spawn("take_screenshot") end,
               {description = "take a screenshot", group = "hotkeys"}),
-    awful.key({         "Shift" }, "Print", function () awful.util.spawn("snipping_tool") end,
+    awful.key({         "Shift" }, "Print", function () awful.spawn("snipping_tool") end,
               {description = "take a screenshot", group = "hotkeys"}),
 
     -- toggle keyboard layout
@@ -601,7 +590,7 @@ globalkeys = awful.util.table.join(
     awful.key({ modkey, "Shift" }, "w", restore_last_wallpaper,
    {description = "restore last wallpapers_dir wallpaper", group = "wallpaper"}),
 
-    awful.key({ altkey, "Shift" }, "y", restore_last_aonix_wallpaper,
+    awful.key({ altkey, "Shift" }, "u", restore_last_aonix_wallpaper,
    {description = "restore last aonix wallpaper", group = "wallpaper"}),
 
     awful.key({ modkey, "Shift" }, "h", function()
@@ -679,9 +668,9 @@ globalkeys = awful.util.table.join(
     --           {description = "show weather", group = "widgets"}),
 
     -- Brightness
-    awful.key({ }, "XF86MonBrightnessUp", function () awful.util.spawn("xbacklight -inc 10") end,
+    awful.key({ }, "XF86MonBrightnessUp", function () awful.spawn("xbacklight -inc 10") end,
               {description = "+10%", group = "hotkeys"}),
-    awful.key({ }, "XF86MonBrightnessDown", function () awful.util.spawn("xbacklight -dec 10") end,
+    awful.key({ }, "XF86MonBrightnessDown", function () awful.spawn("xbacklight -dec 10") end,
               {description = "-10%", group = "hotkeys"}),
 
     -- ALSA volume control
@@ -810,7 +799,7 @@ globalkeys = awful.util.table.join(
     --]]
 )
 
-clientkeys = awful.util.table.join(
+clientkeys = gears.table.join(
     -- awful.key({ altkey, "Shift"   }, "m",      lain.util.magnify_client,
     --           {description = "magnify client", group = "client"}),
     awful.key({ modkey,           }, "f",
@@ -856,7 +845,7 @@ for i = 1, 9 do
         descr_move = {description = "move focused client to tag #", group = "tag"}
         descr_toggle_focus = {description = "toggle focused client on tag #", group = "tag"}
     end
-    globalkeys = awful.util.table.join(globalkeys,
+    globalkeys = gears.table.join(globalkeys,
         -- View tag only.
         awful.key({ modkey }, "#" .. i + 9,
                   function ()
@@ -902,7 +891,7 @@ for i = 1, 9 do
     )
 end
 
-clientbuttons = awful.util.table.join(
+clientbuttons = gears.table.join(
     awful.button({ }, 1, function (c) client.focus = c; c:raise() end),
     awful.button({ modkey }, 1, awful.mouse.client.move),
     awful.button({ modkey }, 3, awful.mouse.client.resize))
@@ -948,6 +937,13 @@ awful.rules.rules = {
 -- {{{ Signals
 -- Signal function to execute when a new client appears.
 client.connect_signal("manage", function (c)
+    -- Place the side terminals
+    local geo = side_terminal_geometry[c.class]
+    if geo then
+        c.floating = true
+        c:geometry(geo)
+    end
+
     -- Set the windows at the slave,
     -- i.e. put it at the end of others instead of setting it master.
     -- if not awesome.startup then awful.client.setslave(c) end
@@ -970,7 +966,7 @@ client.connect_signal("request::titlebars", function(c)
 
     -- Default
     -- buttons for the titlebar
-    local buttons = awful.util.table.join(
+    local buttons = gears.table.join(
         awful.button({ }, 1, function()
             client.focus = c
             c:raise()
