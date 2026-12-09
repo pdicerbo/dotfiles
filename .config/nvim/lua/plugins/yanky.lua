@@ -1,5 +1,8 @@
 return {
     "gbprod/yanky.nvim",
+    -- Load at startup so yank history is captured from the first yank and
+    -- Snacks.picker.yanky is always registered (e.g. for sidekick's <m-y>).
+    event = "VeryLazy",
     dependencies = {
         { "folke/snacks.nvim" }
     },

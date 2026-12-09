@@ -4,21 +4,21 @@ return {
         -- leaving Neovim. Scoped to specific filetypes so it doesn't activate elsewhere.
         "MeanderingProgrammer/render-markdown.nvim",
         opts = {
-            -- "copilot-chat" and "codecompanion" are the buffer filetypes used by those
-            -- AI chat plugins, so their responses get the same rich formatting as .md files.
-            file_types = { "markdown", "copilot-chat" },
+            file_types = { "markdown" },
         },
-        -- Lazy-load only when one of these filetypes is opened.
-        ft = { "markdown", "copilot-chat" },
+        -- Lazy-load only when a markdown file is opened.
+        ft = { "markdown" },
     },
 
     {
         "iamcco/markdown-preview.nvim",
         cmd = { "MarkdownPreviewToggle", "MarkdownPreview", "MarkdownPreviewStop" },
         ft = { "markdown" },
-        -- build = "cd app && npm install",
-        build = "cd app && npm install && git restore .",
-        lazy = true,
+        -- --no-package-lock stops npm from creating an untracked package-lock.json;
+        -- git restore reverts tracked files the build rewrites (yarn.lock, ...), so
+        -- the repo stays clean and lazy.nvim updates don't fail. GIT_* env vars are
+        -- unset so the dotfiles bare repo is never targeted.
+        build = "cd app && npm install --no-package-lock && env -u GIT_DIR -u GIT_WORK_TREE git restore .",
         init = function()
             vim.g.mkdp_filetypes = { "markdown" }
         end,
@@ -88,8 +88,6 @@ return {
                 diff_opts = {
                     layout = "vertical",
                     open_in_new_tab = true,
-                    -- hide the sidekick terminal in the diff tab so it gets full width
-                    hide_terminal_in_new_tab = true,
                 },
             })
 
@@ -122,21 +120,6 @@ return {
                     end
                 end
             end, { desc = "Close all Claude diffs" })
-
-            -- TermOpen fires whenever a new terminal buffer is created (including the
-            -- sidekick split). We scope all mappings to the current buffer (buffer = 0)
-            -- so they don't leak into non-terminal windows.
-            vim.api.nvim_create_autocmd("TermOpen", {
-                pattern = "*",
-                callback = function()
-                    local opts = { buffer = 0 }
-                    -- <C-q> exit terminal-insert mode (<C-\><C-n>).
-                    vim.keymap.set("t", "<C-q>", "<C-\\><C-n>", opts)
-                    -- Once in normal mode, <C-q> closes the terminal window entirely.
-                    -- This makes the full dismiss flow: <C-q> (exit insert) → <C-q> (close).
-                    vim.keymap.set("n", "<C-q>", ":q<CR>", opts)
-                end,
-            })
 
             -- ClaudeCodeDiffOpened is fired by claudecode.nvim after it has opened a
             -- side-by-side diff tab showing the AI's proposed changes.  ev.data carries
@@ -200,6 +183,26 @@ return {
                         hide_ctrl_q   = { "<c-q>", "hide"      , mode = "n" , desc = "Sidekick: hide the terminal window" },
                         hide_ctrl_dot = { "<c-.>", "hide"      , mode = "nt", desc = "Sidekick: hide the terminal window" },
                         hide_ctrl_z   = { "<c-z>", "blur"      , mode = "nt", desc = "Sidekick: go back to the previous window without hiding the terminal" },
+                        -- yanky's default confirm does a normal-mode put, which fails in a
+                        -- terminal buffer. Paste with nvim_put (like sidekick does) instead.
+                        yank_history  = { "<m-y>", function(t)
+                            Snacks.picker.yanky({
+                                actions = {
+                                    confirm = function(picker)
+                                        local item = picker:current()
+                                        picker:close()
+                                        if item and item.regcontents then
+                                            vim.schedule(function()
+                                                vim.api.nvim_buf_call(t.buf, function()
+                                                    vim.api.nvim_put(vim.split(item.regcontents, "\n", { plain = true }), "c", false, true)
+                                                end)
+                                                vim.cmd.startinsert()
+                                            end)
+                                        end
+                                    end,
+                                },
+                            })
+                        end, mode = "nt", desc = "Sidekick: paste from yank history" },
                         prompt        = { "<c-p>", "prompt"    , mode = "t" , desc = "Sidekick: insert prompt or context" },
                         stopinsert    = { "<c-q>", "stopinsert", mode = "t" , desc = "Sidekick: enter normal mode" },
                         -- Navigate windows in terminal mode. Only active when:
