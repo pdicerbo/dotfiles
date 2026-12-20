@@ -17,6 +17,7 @@ Personal
 Pictures
 POCs
 SANITIZE
+Workspaces
 XA
 .cargo
 .dotfiles-bare-repo
@@ -53,6 +54,7 @@ shared
 .config/mimeapps.list*
 .config/mozilla
 .config/pdfcraft/
+.config/PdfCraft/
 .config/photocraft/
 .config/pulse
 .config/QtProject.conf

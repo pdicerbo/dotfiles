@@ -312,13 +312,13 @@ start_terminal_with_tmux()
 -- socket-activated, so a cava that wins the race against WirePlumber's device
 -- enumeration dies with "Could not open pulseaudio source: @DEFAULT_SINK@.monitor".
 local function spawn_side_terminals()
+    awful.spawn('Telegram', { floating = true, tag = awful.screen.focused().tags[3] })
     awful.spawn('kitty --class Unimatrix -e unimatrix -ab -c blue -s 93 -l naASCG')
     awful.spawn('alacritty --class Htop -e htop')
     awful.spawn('kitty --class WorkTerm')
     awful.spawn('kitty --class MainCava -e cava-launch')
     awful.spawn('kitty --class BrowserCava -e cava-launch', { floating = true, tag = awful.screen.focused().tags[3] })
     -- Telegram on tag 3 of the focused screen
-    awful.spawn('Telegram', { tag = awful.screen.focused().tags[3] })
 end
 
 -- Fixed geometry of the side terminals (applied in the "manage" handler below)

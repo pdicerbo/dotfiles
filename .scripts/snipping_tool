@@ -4,7 +4,8 @@ DATE=$(date +%Y-%m-%d-%H-%M-%S)
 FNAME=$HOME/Pictures/screenshot_$DATE.png
 ksnip -r -p $FNAME
 if [ -f "$FNAME" ]; then
-    notify-send "Screenshot saved" "Saved to $FNAME"
+    xclip -selection clipboard -t image/png -i "$FNAME"
+    notify-send "Screenshot saved" "Saved to $FNAME and copied to clipboard"
 else
     notify-send "Screenshot failed" "Could not save screenshot to $FNAME"
 fi
