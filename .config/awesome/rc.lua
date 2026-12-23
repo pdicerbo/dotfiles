@@ -19,6 +19,10 @@ local lain          = require("lain")
 --local menubar       = require("menubar")
 local freedesktop   = require("freedesktop")
 local hotkeys_popup = require("awful.hotkeys_popup").widget
+
+-- Don't resize/snap a window to half/full screen when it's dragged to a screen
+-- edge: with two monitors it makes dragging across the shared edge impossible.
+awful.mouse.snap.edge_enabled = false
 -- }}}
 
 -- {{{ Error handling
